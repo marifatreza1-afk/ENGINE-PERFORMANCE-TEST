@@ -5,45 +5,60 @@ const say=(t,id='msg')=>$(id).textContent=t;
 function store(){try{localStorage.setItem(KEY,JSON.stringify(entries))}catch(e){say('Penyimpanan penuh. Unduh form sekarang.','msg2')}}
 function idb(mode,fn){return new Promise((ok,no)=>{const o=indexedDB.open('oli',1);o.onupgradeneeded=()=>o.result.createObjectStore('f');o.onerror=()=>no(o.error);
   o.onsuccess=()=>{const t=o.result.transaction('f',mode),q=fn(t.objectStore('f'));t.oncomplete=()=>ok(q.result);t.onerror=()=>no(t.error)}})}
-const current=()=>fields.find(f=>f.id===$('kolom').value);
-const options=(id,list)=>$(id).replaceChildren(...list.map(([v,t])=>new Option(t,v)));
-const uniq=a=>[...new Set(a)];
-function fillGroups(){options('grup',uniq(fields.map(f=>f.group)).map(g=>[g,g]));fillItems()}
-function fillItems(){options('item',uniq(fields.filter(f=>f.group===$('grup').value).map(f=>f.label)).map(g=>[g,g]));fillCols()}
-function fillCols(){options('kolom',fields.filter(f=>f.group===$('grup').value&&f.label===$('item').value).map(f=>[f.id,f.column+(entries[f.id]?' ✓':'')]));
-  const hasil=fields.find(f=>f.group===$('grup').value&&f.label===$('item').value&&!/SATUAN|STANDA|KETERANGAN|CATATAN/i.test(f.column));
-  if(hasil)$('kolom').value=hasil.id;pick()}
-function pick(){
-  const f=current();if(!f)return;const e=entries[f.id];
-  $('nilai').hidden=f.goodFail;$('gf').hidden=!f.goodFail;$('alat').hidden=f.goodFail||f.group==='Data kapal'||f.group==='Catatan';
-  $('nilai').value=$('gf').value='';(f.goodFail?$('gf'):$('nilai')).value=e?e.value:'';
-  photo=null;pts=[];img=null;$('prev').hidden=$('ulang').hidden=true;say('');check();
+let target=null;
+const RESULT=c=>!/SATUAN|STANDA|KETERANGAN|CATATAN/i.test(c);
+const node=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e};
+function status(){const n=fields.filter(f=>entries[f.id]).length;$('word').disabled=!n;$('hapus').hidden=!n;$('word').textContent=`Unduh form terisi (${n} kolom)`}
+function setValue(f,v,extra){if(v)entries[f.id]={value:v,...extra};else delete entries[f.id];store();status()}
+function control(f){
+  const box=node('div');box.append(node('label','',f.column));
+  if(f.goodFail){
+    const g=node('div','gf');
+    ['Good','Fail'].forEach(v=>{const b=node('button',entries[f.id]?.value===v?'on':'',v);b.type='button';b.setAttribute('aria-pressed',entries[f.id]?.value===v);
+      b.onclick=()=>{const on=entries[f.id]?.value===v;setValue(f,on?'':v);[...g.children].forEach(c=>{const s=!on&&c===b;c.className=s?'on':'';c.setAttribute('aria-pressed',s)})};g.append(b)});
+    box.append(g);return box;
+  }
+  const i=node('input');i.value=entries[f.id]?.value||'';i.dataset.id=f.id;i.setAttribute('aria-label',`${f.label} ${f.column}`);
+  i.oninput=()=>setValue(f,i.value.trim());box.append(i);
+  if(/press|temp/i.test(f.label)&&RESULT(f.column)){const c=node('button','alt','📷');c.type='button';c.setAttribute('aria-label',`Foto gauge ${f.label} ${f.column}`);c.onclick=()=>openPhoto(f);box.append(c)}
+  return box;
 }
-const value=()=>(current()&&current().goodFail?$('gf'):$('nilai')).value.trim();
-const check=()=>$('simpan').disabled=!(current()&&value());
-$('grup').onchange=fillItems;$('item').onchange=fillCols;$('kolom').onchange=pick;$('nilai').oninput=$('gf').onchange=check;
-function draw(){
-  const list=fields.filter(f=>entries[f.id]);
-  $('list').replaceChildren(...list.map(f=>{
-    const e=entries[f.id],d=document.createElement('div');d.className='item';
-    if(e.foto){const im=new Image();im.src=e.foto;im.alt='';d.append(im)}
-    const t=document.createElement('div'),b=document.createElement('b'),s=document.createElement('p');
-    b.textContent=f.label+': '+e.value;s.textContent=f.group+' · '+f.column;t.append(b,s);
-    const x=document.createElement('button');x.className='alt';x.textContent='Hapus';x.onclick=()=>{delete entries[f.id];store();draw()};
-    d.append(t,x);return d}));
-  $('n').textContent=list.length;$('word').disabled=!list.length;$('hapus').hidden=!list.length;
+function render(){
+  const root=$('rows'),nav=$('nav');root.replaceChildren();nav.replaceChildren();
+  let section,system,key,hasil,lain,n=0;
+  for(const f of fields){
+    const [sec,sys]=f.group.split(' › ');
+    if(sec!==section){section=sec;system=key=null;const h=node('h2','',sec);h.id='s'+n++;root.append(h);
+      const b=node('button','alt',sec.length>18?sec.slice(0,17)+'…':sec);b.type='button';b.onclick=()=>h.scrollIntoView();nav.append(b)}
+    if(sys&&sys!==system){system=sys;key=null;root.append(node('h3','',sys))}
+    if(f.group+f.label!==key){key=f.group+f.label;const card=node('div','it');hasil=node('div','g');lain=node('div','g');card.append(node('b','',f.label),hasil,lain);root.append(card)}
+    const c=control(f),main=RESULT(f.column);
+    (main?hasil:lain).append(c);
+    if(f.column==='Isi'||f.group==='Catatan'){c.firstChild.remove();(main?hasil:lain).classList.add('wide')}
+  }
+  status();
 }
+function openPhoto(f){
+  target=f;photo=null;pts=[];img=null;$('nilai').value='';$('prev').hidden=$('ulang').hidden=true;say('');check();
+  let s;try{s=JSON.parse(localStorage.getItem('skala:'+f.label))}catch(e){}
+  [$('min').value,$('max').value,$('unit').value]=s||['0','10',''];
+  $('judul').textContent=`${f.label} (${f.column})`;$('foto-panel').hidden=false;$('foto-panel').scrollTop=0;document.body.style.overflow='hidden';
+}
+function closePhoto(){$('foto-panel').hidden=true;document.body.style.overflow='';target=null}
+const value=()=>$('nilai').value.trim();
+const check=()=>$('simpan').disabled=!(target&&value());
+$('nilai').oninput=check;$('batal').onclick=closePhoto;
 function open(buf){
   return JSZip.loadAsync(buf).then(z=>z.file('word/document.xml').async('string')).then(x=>{
     const found=parseFields(new DOMParser().parseFromString(x,'application/xml'));
     if(!found.length)throw new Error('tidak ada tabel isian');
-    fields=found;bytes=buf;$('isi').hidden=false;$('info').textContent=`Form siap: ${fields.length} kolom isian.`;$('muatbtn').firstChild.textContent='📄 Ganti form';fillGroups();draw()});
+    fields=found;bytes=buf;$('isi').hidden=false;$('info').textContent=`Form siap: ${fields.length} kolom isian.`;$('muatbtn').firstChild.textContent='📄 Ganti form';render()});
 }
 $('form').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
   try{const buf=await f.arrayBuffer(),old=bytes&&fields.map(x=>x.id+x.label).join();
     await open(buf);
-    if(old&&old!==fields.map(x=>x.id+x.label).join()){entries={};store();draw();say('Susunan form berubah, isian lama dihapus.','msg2')}
+    if(old&&old!==fields.map(x=>x.id+x.label).join()){entries={};store();render();say('Susunan form berubah, isian lama dihapus.','msg2')}
     await idb('readwrite',s=>s.put(buf,'form'));
   }catch(x){$('info').textContent='Form tidak bisa dibaca: '+x.message}
 };
@@ -86,21 +101,21 @@ $('prev').onclick=e=>{
 $('ulang').onclick=()=>{pts=[];$('nilai').value='';check();paint();compute()};
 $('min').oninput=$('max').oninput=()=>{if(pts.length===4){$('nilai').value='';check();compute()}};
 $('simpan').onclick=()=>{
-  const f=current();
-  entries[f.id]={value:value(),...(photo&&{foto:photo.data,w:photo.w,h:photo.h})};
-  const u=$('unit').value,s=fields.find(x=>x.group===f.group&&x.label===f.label&&x.column==='SATUAN');
-  if(photo&&u&&s&&!entries[s.id])entries[s.id]={value:u};
-  store();draw();const i=$('kolom').selectedIndex;$('kolom').options[i].textContent=f.column+' ✓';
-  photo=null;pts=[];$('prev').hidden=$('ulang').hidden=true;say('Tersimpan.');
+  const f=target,u=$('unit').value;
+  try{localStorage.setItem('skala:'+f.label,JSON.stringify([$('min').value,$('max').value,u]))}catch(e){}
+  setValue(f,value(),photo&&{foto:photo.data,w:photo.w,h:photo.h});
+  const s=fields.find(x=>x.group===f.group&&x.label===f.label&&x.column==='SATUAN');
+  if(u&&s&&!entries[s.id])setValue(s,u);
+  for(const x of [f,s]){const i=x&&document.querySelector(`input[data-id="${x.id}"]`);if(i)i.value=entries[x.id]?.value||''}
+  closePhoto();
 };
 $('hapus').onclick=()=>{
   const b=$('hapus');
   if(!armed){armed=true;b.textContent='Ketuk lagi untuk menghapus semua isian';setTimeout(()=>{armed=false;b.textContent='Laporan baru (hapus isian)'},3000);return}
-  entries={};armed=false;b.textContent='Laporan baru (hapus isian)';store();fillGroups();draw();
+  entries={};armed=false;b.textContent='Laporan baru (hapus isian)';store();render();
 };
 $('word').onclick=async()=>{
   try{const blob=await fillDocx(bytes,entries),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Engine Performance Test Record.docx';a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href),10000);say('File Word diunduh.','msg2')}catch(x){say('Gagal membuat file: '+x.message,'msg2')}
 };
-draw();
 idb('readonly',s=>s.get('form')).then(b=>b&&open(b)).catch(()=>{});
