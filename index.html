@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Engine Performance Test </title>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0b63ce">
+<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--fg:#17202a;--mut:#667085;--line:#d9dde3;--acc:#0b63ce}
+@media (prefers-color-scheme:dark){:root{--bg:#14171b;--card:#1f242a;--fg:#eef1f4;--mut:#9aa4b2;--line:#353c45;--acc:#4f9cff}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,sans-serif}
+main{max-width:560px;margin:auto;padding:16px}h1{font-size:22px;margin:0 0 4px}p{margin:4px 0;color:var(--mut);font-size:14px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:12px}
+label{display:block;font-size:13px;color:var(--mut);margin-top:8px}
+input,select{width:100%;padding:10px;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px}
+.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
+button,.btn{display:block;width:100%;margin-top:10px;padding:12px;border:0;border-radius:8px;background:var(--acc);color:#fff;font:600 16px system-ui;text-align:center;cursor:pointer}
+button:disabled{opacity:.45}button.alt{background:transparent;color:var(--acc);border:1px solid var(--line)}
+img{max-width:100%;border-radius:8px}#prev{display:block}[hidden]{display:none!important}
+.item{display:flex;gap:10px;align-items:center;border-top:1px solid var(--line);padding:8px 0}.item img{width:56px;height:56px;object-fit:cover}
+.tight{margin:0}
+.item div{flex:1;min-width:0}.item button{width:auto;margin:0;padding:6px 10px;font-size:13px}
+#msg,#msg2{min-height:1.4em}
+.pick{position:relative;overflow:hidden}.pick input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:100px;cursor:pointer}
+</style></head><body><main>
+<h1>Engine Performance Test</h1><p>Isi Engine Performance Test Record dari HP, tanpa internet.</p>
+<button id="pasang" class="alt" hidden>📲 Pasang aplikasi</button>
+<section><b>1. Form Word</b><p id="info">Belum ada form. Muat file FM.TB.305 (.docx), cukup sekali.</p>
+<div class="btn pick" id="muatbtn">📄 Muat form<input id="form" type="file" accept=".docx" aria-label="Muat form"></div></section>
+<section id="isi" hidden><b>2. Isi data</b>
+<label for="grup">Bagian</label><select id="grup"></select>
+<label for="item">Item pemeriksaan</label><select id="item"></select>
+<label for="kolom">Kolom</label><select id="kolom"></select>
+<div id="alat">
+<div class="row"><div><label for="min">Skala minimum</label><input id="min" inputmode="decimal" value="0"></div>
+<div><label for="max">Skala maksimum</label><input id="max" inputmode="decimal" value="10"></div>
+<div><label for="unit">Satuan gauge</label><select id="unit"><option value="">-</option><option>bar</option><option>psi</option><option>kg/cm²</option><option>kPa</option><option>MPa</option></select></div></div>
+<div class="row"><div class="btn pick">📷 Kamera<input id="kamera" type="file" accept="image/*" capture="environment" aria-label="Buka kamera"></div><div class="btn pick">🖼️ Galeri<input id="foto" type="file" accept="image/*" aria-label="Pilih dari galeri"></div></div>
+<canvas id="prev" style="width:100%;margin-top:10px;border-radius:8px;touch-action:manipulation" hidden></canvas>
+<button id="ulang" class="alt" hidden>Ulangi titik</button></div>
+<p id="msg" role="status"></p>
+<label for="nilai">Hasil / isian</label><input id="nilai"><select id="gf" hidden><option value="">pilih…</option><option>Good</option><option>Fail</option></select>
+<button id="simpan" disabled>Simpan ke form</button></section>
+<section><b>3. Terisi (<span id="n">0</span>)</b><div id="list"></div>
+<button id="word" disabled>Unduh form terisi (.docx)</button>
+<button id="hapus" class="alt" hidden>Laporan baru (hapus isian)</button><p id="msg2" role="status"></p></section>
+</main>
+<script src="jszip.min.js"></script><script src="form.js"></script><script src="app.js"></script>
+<script>
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+let ask;addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;document.getElementById('pasang').hidden=false});
+document.getElementById('pasang').onclick=async e=>{e.target.hidden=true;await ask.prompt()};
+</script></body></html>
