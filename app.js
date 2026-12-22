@@ -27,6 +27,7 @@ function render(){
   const root=$('rows'),nav=$('nav');root.replaceChildren();nav.replaceChildren();
   let section,system,key,hasil,lain,n=0;
   for(const f of fields){
+    if(/^STANDA/i.test(f.column))continue;
     const [sec,sys]=f.group.split(' › ');
     if(sec!==section){section=sec;system=key=null;const h=node('h2','',sec);h.id='s'+n++;root.append(h);
       const b=node('button','alt',sec.length>18?sec.slice(0,17)+'…':sec);b.type='button';b.onclick=()=>h.scrollIntoView();nav.append(b)}
