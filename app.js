@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id),KEY='oli-form-isian';
-let entries={},fields=[],bytes=null,photo=null,armed=false;
+let entries={},fields=[],bytes=null,photos={},armed=false;
 try{entries=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){}
 const say=(t,id='msg')=>$(id).textContent=t;
 function store(){try{localStorage.setItem(KEY,JSON.stringify(entries))}catch(e){say('Penyimpanan penuh. Unduh form sekarang.','msg2')}}
@@ -8,10 +8,45 @@ function idb(mode,fn){return new Promise((ok,no)=>{const o=indexedDB.open('oli',
 let target=null;
 const RESULT=c=>!/SATUAN|STANDA|KETERANGAN|CATATAN/i.test(c);
 const node=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e};
-function status(){const n=fields.filter(f=>entries[f.id]).length;$('word').disabled=!n;$('hapus').hidden=!n;$('word').textContent=`Unduh form terisi (${n} kolom)`}
-function setValue(f,v,extra){if(v)entries[f.id]={value:v,...extra};else delete entries[f.id];store();status()}
+function status(){const n=fields.filter(f=>entries[f.id]).length,m=fields.filter(f=>photos[f.id]).length;$('word').disabled=$('hapus').hidden=!(n||m);$('word').textContent=`Unduh form terisi (${n} kolom${m?`, ${m} foto`:''})`}
+function setValue(f,v){if(v)entries[f.id]={value:v};else delete entries[f.id];store();status()}
+const PRESS=['bar','kg/cm²','MPa'];
+const isSatuan=f=>f.column==='SATUAN';
+function kind(f){
+  if(/voltage/i.test(f.label))return'V';if(/frequency/i.test(f.label))return'Hz';if(/ampere/i.test(f.label))return'A';
+  if(/generator output/i.test(f.label))return'kW';if(/temp/i.test(f.group+' '+f.label))return'°C';
+  if(/^RPM/i.test(f.label))return'rpm';
+  return/press|p-max|p-comp/i.test(f.group+' '+f.label)?'press':'';
+}
+const unitFor=f=>kind(f)==='press'?'':kind(f);
+function unitControl(f){
+  const box=node('div'),s=node('select'),k=kind(f),now=entries[f.id]?.value||unitFor(f);
+  const list=k==='press'?PRESS:k==='rpm'?['rpm','%']:[k];
+  [...new Set(['',...list,now])].forEach(v=>s.add(new Option(v||'-',v)));
+  s.value=now;s.dataset.id=f.id;s.setAttribute('aria-label',`${f.label} SATUAN`);
+  s.onchange=()=>setValue(f,s.value);
+  box.append(node('label','',f.column),s);return box;
+}
+function withUnits(){
+  const out={...entries};
+  for(const id in photos)out[id]={...out[id],...photos[id]};
+  for(const s of fields){if(!isSatuan(s)||out[s.id]||!unitFor(s))continue;
+    if(fields.some(x=>x.group===s.group&&x.label===s.label&&RESULT(x.column)&&entries[x.id]))out[s.id]={value:unitFor(s)}}
+  return out;
+}
+function wantsPhoto(f){
+  const g=f.group,l=f.label;if(!RESULT(f.column))return false;
+  if(/SOUNDING/i.test(g))return/Z-Peller/i.test(l)&&f.column==='CM';
+  return/press|temp/i.test(l)||/^RPM/i.test(l)||(/P-Max|EXHAUST|FUEL PUMP/i.test(g)&&/^Cyl/i.test(l))||
+    /(SW|FW) Pump condition|Geislinger|Generator Output/i.test(l)||/CROSS JOINT|AUXILIARY ENGINE › GENERAL/i.test(g);
+}
 function control(f){
+  if(isSatuan(f)&&kind(f))return unitControl(f);
   const box=node('div');box.append(node('label','',f.column));
+  if(f.choices){
+    const s=node('select');['',...f.choices].forEach(v=>s.add(new Option(v||'pilih',v)));s.value=entries[f.id]?.value||'';
+    s.setAttribute('aria-label',`${f.label} ${f.column}`);s.onchange=()=>setValue(f,s.value);box.append(s);return box;
+  }
   if(f.goodFail){
     const g=node('div','gf');
     ['Good','Fail'].forEach(v=>{const b=node('button',entries[f.id]?.value===v?'on':'',v);b.type='button';b.setAttribute('aria-pressed',entries[f.id]?.value===v);
@@ -20,7 +55,7 @@ function control(f){
   }
   const i=node('input');i.value=entries[f.id]?.value||'';i.dataset.id=f.id;i.setAttribute('aria-label',`${f.label} ${f.column}`);
   i.oninput=()=>setValue(f,i.value.trim());box.append(i);
-  if(/press|temp/i.test(f.label)&&RESULT(f.column)){const c=node('button','alt','📷');c.type='button';c.setAttribute('aria-label',`Foto gauge ${f.label} ${f.column}`);c.onclick=()=>openPhoto(f);box.append(c)}
+  if(wantsPhoto(f))box.append(photoControl(f));
   return box;
 }
 function render(){
@@ -39,16 +74,21 @@ function render(){
   }
   status();
 }
-function openPhoto(f){
-  target=f;photo=null;pts=[];img=null;$('nilai').value='';$('prev').hidden=$('ulang').hidden=true;say('');check();
-  let s;try{s=JSON.parse(localStorage.getItem('skala:'+f.label))}catch(e){}
-  [$('min').value,$('max').value,$('unit').value]=s||['0','10',''];
-  $('judul').textContent=`${f.label} (${f.column})`;$('foto-panel').hidden=false;$('foto-panel').scrollTop=0;document.body.style.overflow='hidden';
+function savePhotos(){return idb('readwrite',s=>s.put(photos,'foto')).catch(()=>say('Foto gagal disimpan. Unduh form sekarang.','msg2'))}
+function photoControl(f){
+  const box=node('div');
+  const draw=()=>{
+    const p=photos[f.id],add=node('button','alt',p?'📷 Ganti':'📷');add.type='button';add.setAttribute('aria-label',`Lampirkan foto ${f.label} ${f.column}`);
+    add.onclick=()=>{target={f,draw};$('judul').textContent=`Foto lampiran: ${f.label} (${f.column})`;say('');$('foto-panel').hidden=false;document.body.style.overflow='hidden'};
+    box.replaceChildren(add);
+    if(p){const im=new Image();im.src=p.foto;im.alt=`Foto ${f.label} ${f.column}`;
+      const del=node('button','alt','Hapus foto');del.type='button';del.setAttribute('aria-label',`Hapus foto ${f.label} ${f.column}`);
+      del.onclick=()=>{delete photos[f.id];savePhotos();draw();status()};box.append(im,del)}
+  };
+  draw();return box;
 }
 function closePhoto(){$('foto-panel').hidden=true;document.body.style.overflow='';target=null}
-const value=()=>$('nilai').value.trim();
-const check=()=>$('simpan').disabled=!(target&&value());
-$('nilai').oninput=check;$('batal').onclick=closePhoto;
+$('batal').onclick=closePhoto;
 function open(buf){
   return JSZip.loadAsync(buf).then(z=>z.file('word/document.xml').async('string')).then(x=>{
     const found=parseFields(new DOMParser().parseFromString(x,'application/xml'));
@@ -59,64 +99,32 @@ $('form').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
   try{const buf=await f.arrayBuffer(),old=bytes&&fields.map(x=>x.id+x.label).join();
     await open(buf);
-    if(old&&old!==fields.map(x=>x.id+x.label).join()){entries={};store();render();say('Susunan form berubah, isian lama dihapus.','msg2')}
+    if(old&&old!==fields.map(x=>x.id+x.label).join()){entries={};photos={};store();savePhotos();render();say('Susunan form berubah, isian lama dihapus.','msg2')}
     await idb('readwrite',s=>s.put(buf,'form'));
   }catch(x){$('info').textContent='Form tidak bisa dibaca: '+x.message}
 };
 async function shrink(file){
   const url=URL.createObjectURL(file),im=new Image();im.src=url;await im.decode();
-  const make=max=>{const k=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');
-    c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);return c};
-  const big=make(1400),small=make(480);URL.revokeObjectURL(url);
-  return{full:big.toDataURL('image/jpeg',.9),data:small.toDataURL('image/jpeg',.7),w:small.width,h:small.height};
-}
-const STEP=['PUSAT jarum','garis angka MINIMUM','garis angka MAKSIMUM','UJUNG jarum'],COL=['#ffb000','#00a3ff','#00c26e','#ff2d55'];
-let pts=[],img=null;
-const num=id=>parseFloat($(id).value.replace(',','.'));
-function paint(){
-  const c=$('prev'),g=c.getContext('2d');g.drawImage(img,0,0,c.width,c.height);
-  const r=c.width/70;g.lineWidth=r/3;
-  pts.forEach((p,i)=>{g.strokeStyle=COL[i];if(i){g.beginPath();g.moveTo(...pts[0]);g.lineTo(...p);g.stroke()}g.beginPath();g.arc(p[0],p[1],r,0,7);g.stroke()});
-}
-function compute(){
-  if(pts.length<4){say(`Ketuk ${pts.length+1}/4: ${STEP[pts.length]}`);return}
-  const ang=p=>Math.atan2(p[1]-pts[0][1],p[0]-pts[0][0])*180/Math.PI,cw=(a,b)=>((b-a)%360+360)%360;
-  const a0=ang(pts[1]),sweep=cw(a0,ang(pts[2]));let t=cw(a0,ang(pts[3]));
-  const lo=num('min'),hi=num('max');
-  if(!(hi>lo)||sweep<1){say('Periksa skala min/maks dan titiknya.');return}
-  if(t>sweep+(360-sweep)/2)t-=360;
-  if(t<-5||t>sweep+5){say('Jarum di luar skala. Ulangi titik.');return}
-  $('nilai').value=(lo+(hi-lo)*Math.min(Math.max(t/sweep,0),1)).toFixed(hi-lo>50?0:1);
-  say('Hasil hitung: '+$('nilai').value+' '+$('unit').value+'. Cocokkan dengan gauge.');check();
+  const k=Math.min(1,1000/Math.max(im.width,im.height)),c=document.createElement('canvas');
+  c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(url);
+  return{foto:c.toDataURL('image/jpeg',.75),w:c.width,h:c.height};
 }
 $('kamera').onchange=$('foto').onchange=async e=>{
-  const f=e.target.files[0];e.target.value='';if(!f)return;
-  photo=null;img=null;pts=[];$('nilai').value='';check();
-  try{photo=await shrink(f);img=new Image();img.src=photo.full;await img.decode()}catch(x){photo=null;say('Foto tidak bisa dibuka.');return}
-  const c=$('prev');c.width=img.width;c.height=img.height;c.hidden=false;$('ulang').hidden=false;paint();compute();
-};
-$('prev').onclick=e=>{
-  if(pts.length>=4)return;const c=$('prev'),r=c.getBoundingClientRect();
-  pts.push([(e.clientX-r.left)*c.width/r.width,(e.clientY-r.top)*c.height/r.height]);paint();compute();
-};
-$('ulang').onclick=()=>{pts=[];$('nilai').value='';check();paint();compute()};
-$('min').oninput=$('max').oninput=()=>{if(pts.length===4){$('nilai').value='';check();compute()}};
-$('simpan').onclick=()=>{
-  const f=target,u=$('unit').value;
-  try{localStorage.setItem('skala:'+f.label,JSON.stringify([$('min').value,$('max').value,u]))}catch(e){}
-  setValue(f,value(),photo&&{foto:photo.data,w:photo.w,h:photo.h});
-  const s=fields.find(x=>x.group===f.group&&x.label===f.label&&x.column==='SATUAN');
-  if(u&&s&&!entries[s.id])setValue(s,u);
-  for(const x of [f,s]){const i=x&&document.querySelector(`input[data-id="${x.id}"]`);if(i)i.value=entries[x.id]?.value||''}
-  closePhoto();
+  const file=e.target.files[0],t=target;e.target.value='';if(!file||!t)return;
+  say('Menyimpan foto…');
+  try{photos[t.f.id]=await shrink(file)}catch(x){say('Foto tidak bisa dibuka.');return}
+  await savePhotos();t.draw();status();closePhoto();
 };
 $('hapus').onclick=()=>{
   const b=$('hapus');
   if(!armed){armed=true;b.textContent='Ketuk lagi untuk menghapus semua isian';setTimeout(()=>{armed=false;b.textContent='Laporan baru (hapus isian)'},3000);return}
-  entries={};armed=false;b.textContent='Laporan baru (hapus isian)';store();render();
+  entries={};photos={};armed=false;b.textContent='Laporan baru (hapus isian)';store();savePhotos();render();
 };
 $('word').onclick=async()=>{
-  try{const blob=await fillDocx(bytes,entries),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Engine Performance Test Record.docx';a.click();
+  try{const blob=await fillDocx(bytes,withUnits()),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Engine Performance Test Record.docx';a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href),10000);say('File Word diunduh.','msg2')}catch(x){say('Gagal membuat file: '+x.message,'msg2')}
 };
-idb('readonly',s=>s.get('form')).then(b=>b&&open(b)).catch(()=>{});
+idb('readonly',s=>s.get('foto')).then(p=>{photos=p||{};
+  // pindahkan foto dari versi lama ke penyimpanan foto
+  let moved=false;for(const id in entries){const {foto,w,h,value}=entries[id];if(foto){photos[id]={foto,w,h};entries[id]={value};moved=true}}
+  if(moved)return savePhotos().then(store)}).catch(()=>{}).then(()=>idb('readonly',s=>s.get('form'))).then(b=>b&&open(b)).catch(()=>{});

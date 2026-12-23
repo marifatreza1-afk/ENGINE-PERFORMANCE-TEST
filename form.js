@@ -6,12 +6,15 @@ const txt=n=>[...n.getElementsByTagNameNS(W,'t')].map(t=>t.textContent).join('')
 const val=n=>n&&n.getAttributeNS(W,'val');
 function cells(tr){
   let col=+val(kid(kid(tr,'trPr'),'gridBefore'))||0;
-  return kids(tr,'tc').map(tc=>{const p=kid(tc,'tcPr'),span=+val(kid(p,'gridSpan'))||1,vm=kid(p,'vMerge'),sh=kid(p,'shd');
+  const list=[...tr.children].flatMap(n=>{if(n.localName==='tc')return[{tc:n}];if(n.localName!=='sdt')return[];
+    const choices=[...n.getElementsByTagNameNS(W,'listItem')].map(i=>i.getAttributeNS(W,'value')).filter(v=>v&&v!=='Pilih salah satu');
+    return kids(kid(n,'sdtContent'),'tc').map(tc=>({tc,choices,sdt:n}))});
+  return list.map(({tc,choices,sdt})=>{const p=kid(tc,'tcPr'),span=+val(kid(p,'gridSpan'))||1,vm=kid(p,'vMerge'),sh=kid(p,'shd');
     const fill=sh?sh.getAttributeNS(W,'fill'):null;
-    const c={tc,col,span,cont:!!vm&&val(vm)!=='restart',shaded:!!fill&&!/^(auto|ffffff)$/i.test(fill),text:txt(tc)};col+=span;return c});
+    const c={tc,col,span,cont:!!vm&&val(vm)!=='restart',shaded:!!fill&&!/^(auto|ffffff)$/i.test(fill),text:txt(tc),choices,sdt};col+=span;return c});
 }
 function parseFields(xml){
-  const fields=[],add=(c,id,group,label,column,labelCell)=>fields.push({id,group,label,column,tc:c.tc,labelCell,text:c.text,goodFail:c.text==='Good / Fail'});
+  const fields=[],add=(c,id,group,label,column,labelCell)=>fields.push({id,group,label,column,tc:c.tc,labelCell,text:c.text,goodFail:c.text==='Good / Fail',choices:c.choices,sdt:c.sdt});
   [...xml.getElementsByTagNameNS(W,'tbl')].forEach((tbl,ti)=>{
     const width=kids(kid(tbl,'tblGrid'),'gridCol').map(g=>+g.getAttributeNS(W,'w'));
     const rows=kids(tbl,'tr').map(cells),all=rows.flat().map(c=>c.text).join('|');
@@ -34,11 +37,12 @@ function parseFields(xml){
       if(main&&main.text)item=main.text;
       const label=[item,...lab.filter(c=>c!==main).map(c=>c.text)].filter(Boolean).join(' - ');
       r.forEach((c,i)=>{
-        if(isLabel(c.col)||c.cont||c.shaded||!(c.text===''||/:$|^\d\.$|^Good \/ Fail$/.test(c.text)))return;
+        if(isLabel(c.col)||c.cont||c.shaded||!(c.choices||c.text===''||/:$|^\d\.$|^Good \/ Fail$/.test(c.text)))return;
         const set=[...new Set(names.slice(c.col,c.col+c.span).filter((x,k)=>x&&width[c.col+k]>50))];
         let column=set.length>2?'Isi':set.join(' / ');
         if(/:$/.test(c.text))column=c.text.replace(/\s*:$/,'');
         if(/^\d\.$/.test(c.text))column='Titik '+c.text[0];
+        const engine=r.find(x=>/^AE I+$/.test(x.text));if(engine&&column==='Isi')column=engine.text;
         add(c,`${ti}.${ri}.${i}`,[section,system].filter(Boolean).join(' › '),label,column,(main||r[0]).tc);
       });
     });
@@ -56,7 +60,11 @@ function setCell(doc,f,value){
   let p=kid(f.tc,'p');if(!p){p=el(doc,'p');f.tc.append(p)}
   const src=f.text?f.tc:f.labelCell,first=src&&src.getElementsByTagNameNS(W,'r')[0];
   const base=first?kid(first,'rPr'):kid(kid(p,'pPr'),'rPr');
-  if(f.goodFail){
+  if(f.choices){
+    for(const c of [...f.tc.getElementsByTagNameNS(W,'r')])c.remove();
+    for(const c of [...f.sdt.getElementsByTagNameNS(W,'showingPlcHdr')])c.remove();
+    const b=f.labelCell.getElementsByTagNameNS(W,'r')[0];p.append(run(doc,b&&kid(b,'rPr'),value));
+  }else if(f.goodFail){
     for(const c of [...f.tc.getElementsByTagNameNS(W,'r')])c.remove();
     p.append(run(doc,base,'Good',value!=='Good'),run(doc,base,' / '),run(doc,base,'Fail',value!=='Fail'));
   }else p.append(run(doc,base,(f.text?' ':'')+value));
@@ -65,17 +73,17 @@ async function fillDocx(bytes,entries){
   const zip=await JSZip.loadAsync(bytes),path='word/document.xml';
   const doc=new DOMParser().parseFromString(await zip.file(path).async('string'),'application/xml');
   const fields=parseFields(doc),photos=[];
-  for(const f of fields){const e=entries[f.id];if(!e)continue;setCell(doc,f,e.value);if(e.foto)photos.push({f,e})}
+  for(const f of fields){const e=entries[f.id];if(!e)continue;if(e.value)setCell(doc,f,e.value);if(e.foto)photos.push({f,e})}
   let xml=new XMLSerializer().serializeToString(doc);
   if(photos.length){
     const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
     const para=(t,extra='')=>`<w:p><w:pPr>${extra}</w:pPr><w:r><w:t xml:space="preserve">${esc(t)}</w:t></w:r></w:p>`;
-    let body=para('LAMPIRAN FOTO GAUGE','<w:pageBreakBefore/><w:jc w:val="center"/>'),rels='';
+    let body=para('LAMPIRAN FOTO','<w:pageBreakBefore/><w:jc w:val="center"/>'),rels='';
     photos.forEach(({f,e},i)=>{
       const rid='rIdFoto'+i,k=2160000/Math.max(e.w,e.h),cx=Math.round(e.w*k),cy=Math.round(e.h*k);
       zip.file(`word/media/foto${i}.jpg`,e.foto.split(',')[1],{base64:true});
       rels+=`<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/foto${i}.jpg"/>`;
-      body+=para(`${i+1}. ${f.group} - ${f.label} (${f.column}): ${e.value}`,'<w:keepNext/>')+
+      body+=para(`${i+1}. ${f.group} - ${f.label} (${f.column})${e.value?': '+e.value:''}`,'<w:keepNext/>')+
         `<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${900+i}" name="Foto ${i+1}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${900+i}" name="foto${i}.jpg"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
     });
     const at=xml.lastIndexOf('<w:sectPr');xml=xml.slice(0,at)+body+xml.slice(at);
