@@ -55,8 +55,7 @@ if(k<1)requestAnimationFrame(step);else setTimeout(()=>g('splash').remove(),200)
 </script><main>
 <h1>Engine Performance Test</h1><p>Isi Engine Performance Test Record dari HP, tanpa internet.</p>
 <button id="pasang" class="alt" hidden>📲 Pasang aplikasi</button>
-<section><b>1. Form Word</b><p id="info">Belum ada form. Muat file FM.TB.305 (.docx), cukup sekali.</p>
-<div class="btn pick" id="muatbtn">📄 Muat form<input id="form" type="file" accept=".docx" aria-label="Muat form"></div></section>
+<p id="info" role="status">Membuka form…</p>
 <div id="isi" hidden>
 <header class="nav" id="nav"></header>
 <div id="rows"></div>
@@ -66,7 +65,7 @@ if(k<1)requestAnimationFrame(step);else setTimeout(()=>g('splash').remove(),200)
 <button id="hapus" class="alt" hidden>Laporan baru (hapus isian)</button>
 </div>
 <div id="foto-panel" hidden><div>
-<b id="judul"></b><p>Foto hanya dilampirkan di halaman belakang Word. Angka tetap Anda ketik sendiri.</p>
+<b id="judul"></b><p>Foto dilampirkan di halaman belakang Word. Foto dari Kamera juga disalin ke folder Download.</p>
 <div class="row"><div class="btn pick">📷 Kamera<input id="kamera" type="file" accept="image/*" capture="environment" aria-label="Buka kamera"></div><div class="btn pick">🖼️ Galeri<input id="foto" type="file" accept="image/*" aria-label="Pilih dari galeri"></div></div>
 <p id="msg" role="status"></p><button id="batal" class="alt">Batal</button>
 </div></div>

@@ -89,31 +89,33 @@ function photoControl(f){
 }
 function closePhoto(){$('foto-panel').hidden=true;document.body.style.overflow='';target=null}
 $('batal').onclick=closePhoto;
-function open(buf){
-  return JSZip.loadAsync(buf).then(z=>z.file('word/document.xml').async('string')).then(x=>{
-    const found=parseFields(new DOMParser().parseFromString(x,'application/xml'));
-    if(!found.length)throw new Error('tidak ada tabel isian');
-    fields=found;bytes=buf;$('isi').hidden=false;$('info').textContent=`Form siap: ${fields.length} kolom isian.`;$('muatbtn').firstChild.textContent='📄 Ganti form';render()});
+const signature=list=>list.map(x=>x.id+x.label).join();
+const parseDocx=buf=>JSZip.loadAsync(buf).then(z=>z.file('word/document.xml').async('string')).then(x=>parseFields(new DOMParser().parseFromString(x,'application/xml')));
+async function open(){
+  const res=await fetch('form.docx');if(!res.ok)throw new Error('form.docx tidak ditemukan ('+res.status+')');
+  const buf=await res.arrayBuffer();fields=await parseDocx(buf);bytes=buf;
+  // isian dari form lama (dimuat manual) dihapus hanya kalau susunannya berbeda
+  const old=await idb('readonly',s=>s.get('form')).catch(()=>null);
+  if(old){if(signature(await parseDocx(old))!==signature(fields)){entries={};photos={};store();await savePhotos()}await idb('readwrite',s=>s.delete('form'))}
+  $('info').hidden=true;$('isi').hidden=false;render();
 }
-$('form').onchange=async e=>{
-  const f=e.target.files[0];e.target.value='';if(!f)return;
-  try{const buf=await f.arrayBuffer(),old=bytes&&fields.map(x=>x.id+x.label).join();
-    await open(buf);
-    if(old&&old!==fields.map(x=>x.id+x.label).join()){entries={};photos={};store();savePhotos();render();say('Susunan form berubah, isian lama dihapus.','msg2')}
-    await idb('readwrite',s=>s.put(buf,'form'));
-  }catch(x){$('info').textContent='Form tidak bisa dibaca: '+x.message}
-};
 async function shrink(file){
   const url=URL.createObjectURL(file),im=new Image();im.src=url;await im.decode();
   const k=Math.min(1,1000/Math.max(im.width,im.height)),c=document.createElement('canvas');
   c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(url);
   return{foto:c.toDataURL('image/jpeg',.75),w:c.width,h:c.height};
 }
+function saveCopy(file,f){
+  const d=new Date(),n=x=>String(x).padStart(2,'0');
+  const name=`${f.group.split(' › ').pop()} ${f.label} ${f.column} ${d.getFullYear()}-${n(d.getMonth()+1)}-${n(d.getDate())} ${n(d.getHours())}${n(d.getMinutes())}${n(d.getSeconds())}`.replace(/[^\p{L}\p{N} ._-]+/gu,' ').replace(/\s+/g,' ').trim();
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name+(file.type==='image/png'?'.png':'.jpg');a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+}
 $('kamera').onchange=$('foto').onchange=async e=>{
-  const file=e.target.files[0],t=target;e.target.value='';if(!file||!t)return;
+  const file=e.target.files[0],t=target,camera=e.target.id==='kamera';e.target.value='';if(!file||!t)return;
   say('Menyimpan foto…');
   try{photos[t.f.id]=await shrink(file)}catch(x){say('Foto tidak bisa dibuka.');return}
-  await savePhotos();t.draw();status();closePhoto();
+  await savePhotos();t.draw();status();closePhoto();if(camera)saveCopy(file,t.f);
 };
 $('hapus').onclick=()=>{
   const b=$('hapus');
@@ -127,4 +129,4 @@ $('word').onclick=async()=>{
 idb('readonly',s=>s.get('foto')).then(p=>{photos=p||{};
   // pindahkan foto dari versi lama ke penyimpanan foto
   let moved=false;for(const id in entries){const {foto,w,h,value}=entries[id];if(foto){photos[id]={foto,w,h};entries[id]={value};moved=true}}
-  if(moved)return savePhotos().then(store)}).catch(()=>{}).then(()=>idb('readonly',s=>s.get('form'))).then(b=>b&&open(b)).catch(()=>{});
+  if(moved)return savePhotos().then(store)}).catch(()=>{}).then(open).catch(x=>{$('info').hidden=false;$('info').textContent='Form tidak bisa dibuka: '+x.message+'. Buka sekali dengan internet.'});
